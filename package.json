@@ -9,13 +9,17 @@
     "start": "next start",
     "prebuild": "npm run lint",
     "lint": "eslint . --max-warnings=0",
-    "lint:fix": "eslint . --fix"
+    "lint:fix": "eslint . --fix",
+    "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
+    "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
+    "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",
     "@fragaria/address-formatter": "^6.5.0",
     "@nostr-dev-kit/ndk": "^2.18.1",
     "@nostr-dev-kit/ndk-cache-dexie": "^2.6.44",
+    "@opennextjs/cloudflare": "^1.20.20",
     "@serwist/next": "^9.5.11",
     "@tailwindcss/postcss": "^4.3.0",
     "@tanstack/react-query": "^5.75.5",
@@ -61,6 +65,7 @@
     "eslint-plugin-testing-library": "^6.2.0",
     "prettier": "^3.5.3",
     "serwist": "^9.5.11",
-    "typescript": "^5.8.3"
+    "typescript": "^5.8.3",
+    "wrangler": "^4.171.0"
   }
 }

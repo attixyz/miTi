@@ -1,0 +1,5 @@
+# Cache Next.js's content-hashed build output at the edge for a year.
+# Everything else keeps the adapter's default caching.
+# https://developers.cloudflare.com/workers/static-assets/headers/
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable

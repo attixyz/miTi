@@ -4,7 +4,16 @@ import tsParser from "@typescript-eslint/parser";
 
 export default [
   {
-    ignores: ["**/node_modules/**", ".next/**", "dist/**", "out/**"],
+    ignores: [
+      "**/node_modules/**",
+      ".next/**",
+      // OpenNext / Wrangler build output (generated, not source).
+      ".open-next/**",
+      ".wrangler/**",
+      "dist/**",
+      "out/**",
+      "cloudflare-env.d.ts",
+    ],
   },
   // Next.js recommended + Core Web Vitals. Registering the plugin via its own
   // flat config is what lets `next build` detect it (silences the

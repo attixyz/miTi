@@ -64,6 +64,9 @@ Then open http://localhost:3000.
 | `npm run start` | Start the production server |
 | `npm run lint` | ESLint, with zero warnings allowed |
 | `npm run lint:fix` | Auto-fix lint issues |
+| `npm run preview` | Build with OpenNext and serve locally in the Cloudflare Workers runtime |
+| `npm run deploy` | Build with OpenNext and deploy to Cloudflare Workers |
+| `npm run cf-typegen` | Generate Cloudflare binding types (`cloudflare-env.d.ts`) |
 
 ## Environment Variables
 
@@ -88,11 +91,31 @@ The runtime and host provide these automatically; they feed the base-URL resolve
 | `VERCEL_PROJECT_PRODUCTION_URL` | Stable production domain, injected on Vercel |
 | `VERCEL_URL` | Per-deploy URL, injected on Vercel |
 
-The resolver picks the first of these that is available, in priority order: `NEXT_PUBLIC_SITE_URL`, then the `x-forwarded-host` / `x-forwarded-proto` request headers, then the Vercel variables, and finally `localhost`. That chain keeps dev, free deploys, and a future custom domain working without any code changes.
+The resolver picks the first of these that is available, in priority order: `NEXT_PUBLIC_SITE_URL`, then the `x-forwarded-host` / `x-forwarded-proto` request headers, then the Vercel variables, and finally `localhost`. That chain keeps dev, free deploys, and a future custom domain working without any code changes — and it works unchanged on Cloudflare, which supplies the forwarded-host headers.
 
 ## Deployment
 
-The production instance runs on **port 4000 under PM2** (configured in `ecosystem.config.cjs`). It also deploys to Vercel as-is, where the host and base URL are detected for you.
+The app runs as a standard Next.js server (the PM2 setup in `ecosystem.config.cjs` serves production on port 4000), and deploys as-is to either **Cloudflare Workers** or **Vercel**, where the host and base URL are detected for you.
+
+### Cloudflare Workers
+
+The repo is pre-configured for [Cloudflare Workers](https://developers.cloudflare.com/workers/) using the [OpenNext adapter](https://opennext.js.org/cloudflare):
+
+- `wrangler.jsonc` — Worker config (`nodejs_compat`, static-assets binding)
+- `open-next.config.ts` — adapter config (defaults; no ISR cache needed)
+
+```bash
+npx wrangler login   # one-time
+npm run preview      # build + serve locally in the Workers runtime
+npm run deploy       # build + deploy to Cloudflare
+```
+
+Notes:
+
+- Set `NEXT_PUBLIC_SITE_URL` under **Workers → Settings → Variables and Secrets** (as a build variable) so canonical/OG/ICS URLs stay stable on the custom domain. `NEXT_PUBLIC_*` values are inlined at build time, so a **redeploy** is required after changing them.
+- Image optimization is disabled (`images.unoptimized` in `next.config.mjs`) because the adapter only optimizes through Cloudflare Images (a paid product); the app only uses `next/image` for its static logo.
+- The Worker free plan allows 100,000 requests/day with 10 ms CPU per request. miTi is mostly client-side and mostly serves prerendered static assets, but the server-rendered routes (`event/[id]`, `calendar/[id]`, the ICS feed, and the OG images) do run in the Worker — upgrade to Workers Paid ($5/mo) if you exceed the CPU budget.
+- Server-side Nostr code is adapted for the Workers runtime: NDK is created **per request** (Workers forbid reusing a WebSocket across requests), and a `next.config.mjs` alias swaps NDK's event emitter for tseep's eval-free build (Workers forbid `eval`).
 
 ## Contributing
 

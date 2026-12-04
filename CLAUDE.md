@@ -10,11 +10,20 @@ npm run build     # production build (runs lint first via prebuild)
 npm run start     # production server
 npm run lint      # ESLint, zero warnings allowed
 npm run lint:fix  # auto-fix lint issues
+npm run preview   # OpenNext build + serve locally in the Cloudflare Workers runtime
+npm run deploy    # OpenNext build + deploy to Cloudflare Workers
+npm run cf-typegen # regenerate Cloudflare binding types
 ```
 
 ## Hosting
 
-Deployed on **Vercel**. `npm run build` runs on each push; Vercel injects `VERCEL_PROJECT_PRODUCTION_URL` / `VERCEL_URL` and forwarded host headers automatically, so `baseUrl.ts` resolves public URLs (canonical, OG, ICS/webcal) without config. Set `NEXT_PUBLIC_SITE_URL` (Project → Settings → Environment Variables) to pin a stable canonical to the custom domain; it's a `NEXT_PUBLIC_*` var so a **redeploy** is required for it to take effect. Custom domains + TLS are managed in the Vercel dashboard (Settings → Domains).
+Deploys to **Cloudflare Workers** (primary) or **Vercel**, both from the same build. `baseUrl.ts` resolves public URLs (canonical, OG, ICS/webcal) from forwarded host headers, so neither host needs config; set `NEXT_PUBLIC_SITE_URL` to pin a stable canonical to the custom domain (it's a `NEXT_PUBLIC_*` var, so a **redeploy** is required for it to take effect).
+
+**Cloudflare:** pre-configured via the OpenNext adapter — `wrangler.jsonc` (Worker name, `nodejs_compat`, static-assets binding on `.open-next/assets`) and `open-next.config.ts`. `npm run preview` builds and serves locally in the Workers runtime; `npm run deploy` builds and deploys. ESLint's `ignores` covers the generated `.open-next/` and `.wrangler/` output. Image optimization is off (`images.unoptimized` in `next.config.mjs`) because the adapter only optimizes through Cloudflare Images (paid) and the app uses `next/image` only for the static top-bar logo. Workers **Free** = 100k requests/day at 10 ms CPU/request; the server-rendered routes (`event/[id]`, `calendar/[id]`, the ICS feed, OG images) run in the Worker, so sustained traffic may need Workers Paid ($5/mo). One-time setup: `npx wrangler login`, then set `NEXT_PUBLIC_SITE_URL` under Workers → Settings → Variables and Secrets as a **build** variable.
+
+**Vercel:** `npm run build` runs on each push; Vercel injects `VERCEL_PROJECT_PRODUCTION_URL` / `VERCEL_URL` and forwarded host headers automatically. Custom domains + TLS are managed in the Vercel dashboard.
+
+The package manager is npm; both `@opennextjs/cloudflare` and `wrangler` are installed (`wrangler` as a devDependency).
 
 ## Stack
 
@@ -145,7 +154,7 @@ src/
     useLocationInfo.ts              # resolves location string/geohash → coords via Nominatim (DataLoader)
   lib/
     relays.ts                       # DEFAULT_RELAYS — single source of truth (imported by client + server)
-    ndkClient.ts                    # server-side NDK singleton (4 relays)
+    ndkClient.ts                    # server-side NDK factory: per-request createNdk() / disposeNdk() (4 relays)
     i18n.ts
     utils.ts                        # cn() classname helper
     taste/                          # on-device personalization engine (like-dislike.md)
@@ -252,7 +261,9 @@ src/
 
 ### Server-side surface
 
-A handful of endpoints run on the server via the `getNdk()` singleton (no signer, no dexie cache): the two `generateMetadata` functions (`event/[id]`, `calendar/[id]`), the OG image routes (`og/event/[id]`, `og/calendar/[id]`), and the ICS feed (`calendar/[id]/ics`). Each does a **bounded** relay fetch — `fetchEventById(..., { timeoutMs: 3000 })` — and falls back to generic-but-200 output on miss/timeout so crawlers never get a broken preview; the ICS feed additionally honours relay hints embedded in the calendar naddr. These exist only to serve non-browser consumers (link-preview crawlers, calendar apps) that can't run the client.
+A handful of endpoints run on the server (no signer, no dexie cache): the two `generateMetadata` functions (`event/[id]`, `calendar/[id]`), the OG image routes (`og/event/[id]`, `og/calendar/[id]`), and the ICS feed (`calendar/[id]/ics`). Each does a **bounded** relay fetch — `fetchEventById(..., { timeoutMs: 3000 })` — and falls back to generic-but-200 output on miss/timeout so crawlers never get a broken preview; the ICS feed additionally honours relay hints embedded in the calendar naddr. These exist only to serve non-browser consumers (link-preview crawlers, calendar apps) that can't run the client.
+
+**Workers-specific:** server NDK is created **per request** (`createNdk()` / `disposeNdk()` in `lib/ndkClient.ts`), not a module singleton — on Cloudflare Workers an I/O object (a relay WebSocket) may only be used by the request that created it, so a shared instance made every request after the first fail. NDK's `tseep` event emitter is aliased to its eval-free `ee-safe` build in `next.config.mjs`, because Workers forbid `eval` (the default emitter compiles listener dispatch with `eval`, which broke all server-side relay fetches).
 
 (The old `GET /api/calendar/[id]` JSON enrichment route was **removed** — orphaned after the Phase 6 nova migration, which moved geocoding client-side to `geocodeCache`.)
 

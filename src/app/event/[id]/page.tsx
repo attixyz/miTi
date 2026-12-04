@@ -2,7 +2,7 @@ import type { Metadata, ResolvingMetadata } from "next";
 import { headers } from "next/headers";
 import { fetchEventById } from "@/utils/nostr/nostrUtils";
 import { getEventMetadata } from "@/utils/nostr/eventUtils";
-import { getNdk } from "@/lib/ndkClient";
+import { createNdk, disposeNdk } from "@/lib/ndkClient";
 import { getBaseUrlFromHeaders } from "@/lib/baseUrl";
 import EventPageClient from "./EventPageClient";
 
@@ -17,11 +17,12 @@ export async function generateMetadata(
 ): Promise<Metadata> {
   const { id: eventId } = await params;
 
+  const ndk = createNdk();
+
   try {
-    const ndk = getNdk();
     // Blocking SSR for crawlers — bound the fetch so a slow relay can't stall
     // the response; on timeout we fall through to the generic fallback below.
-    const event = await fetchEventById(ndk, eventId, { timeoutMs: 3000 });
+    const event = await fetchEventById(ndk, eventId, { timeoutMs: 6000 });
 
     if (!event || (event.kind !== 31922 && event.kind !== 31923)) {
       return {
@@ -106,6 +107,8 @@ export async function generateMetadata(
       title: "Event Error",
       description: "An error occurred while loading this event.",
     };
+  } finally {
+    disposeNdk(ndk);
   }
 }
 

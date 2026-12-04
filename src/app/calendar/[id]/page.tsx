@@ -2,7 +2,7 @@ import type { Metadata, ResolvingMetadata } from "next";
 import { headers } from "next/headers";
 import { fetchEventById } from "@/utils/nostr/nostrUtils";
 import { getEventMetadata } from "@/utils/nostr/eventUtils";
-import { getNdk } from "@/lib/ndkClient";
+import { createNdk, disposeNdk } from "@/lib/ndkClient";
 import { getBaseUrlFromHeaders } from "@/lib/baseUrl";
 import CalendarPageClient from "./CalendarPageClient";
 
@@ -17,12 +17,13 @@ export async function generateMetadata(
 ): Promise<Metadata> {
   const { id: calendarId } = await params;
 
+  const ndk = createNdk();
+
   try {
-    const ndk = getNdk();
     // Blocking SSR for crawlers — bound the fetch so a slow relay can't stall
     // the response; on timeout we fall through to the generic fallback below.
     const calendarEvent = await fetchEventById(ndk, calendarId, {
-      timeoutMs: 3000,
+      timeoutMs: 6000,
     });
 
     if (!calendarEvent || calendarEvent.kind !== 31924) {
@@ -87,6 +88,8 @@ export async function generateMetadata(
       title: "Calendar Error",
       description: "An error occurred while loading this calendar.",
     };
+  } finally {
+    disposeNdk(ndk);
   }
 }
 

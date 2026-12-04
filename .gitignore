@@ -45,3 +45,8 @@ yarn-error.log*
 # my workflow
 /WORKING/*
 .claude/
+
+# cloudflare / opennext
+/.open-next/
+/.wrangler/
+/cloudflare-env.d.ts

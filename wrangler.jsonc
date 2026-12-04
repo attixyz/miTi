@@ -1,0 +1,27 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "miti",
+  // The Worker that OpenNext generates from `next build` (see `npm run preview`).
+  "main": ".open-next/worker.js",
+  "upload_source_maps": true,
+  "compatibility_date": "2026-12-04",
+  // Required by the OpenNext adapter for the Node.js APIs it relies on.
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    // `public/` (icons, locales, the generated service worker) plus Next's
+    // build output land here; the Worker falls through to the handler on miss.
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  // Custom domains: the apex/www currently have DNS-only records pointing at
+  // Vercel, which block a Workers custom domain ("externally managed DNS
+  // records"). Once those are deleted, re-add:
+  //   "routes": [
+  //     { "pattern": "letsmiti.app", "custom_domain": true },
+  //     { "pattern": "www.letsmiti.app", "custom_domain": true }
+  //   ],
+  // (or attach them from Workers & Pages → miti → Settings → Domains & Routes).
+  "observability": {
+    "enabled": true
+  }
+}

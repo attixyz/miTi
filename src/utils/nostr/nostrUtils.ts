@@ -110,11 +110,13 @@ export const fetchEventById = async (
  *
  * @param ndk - Initialized NDK instance
  * @param calendarEvent - The main calendar event (kind 31924)
+ * @param opts - Optional per-event fetch timeout (see FetchEventOptions)
  * @returns Object containing sorted upcoming and past events
  */
 export const fetchCalendarEvents = async (
   ndk: NDK,
-  calendarEvent: NDKEvent
+  calendarEvent: NDKEvent,
+  opts: FetchEventOptions = {}
 ): Promise<{ upcoming: NDKEvent[]; past: NDKEvent[] }> => {
   const now = Math.floor(Date.now() / 1000);
   const upcoming: NDKEvent[] = [];
@@ -136,21 +138,22 @@ export const fetchCalendarEvents = async (
     if (kind !== 31922 && kind !== 31923) return null;
 
     try {
-      const event = await ndk.fetchEvent({
-        kinds: [kind as number],
-        authors: [pubkey],
-        "#d": [dTag],
-      });
+      const event = await withTimeout(
+        ndk.fetchEvent({
+          kinds: [kind as number],
+          authors: [pubkey],
+          "#d": [dTag],
+        }),
+        opts.timeoutMs
+      );
 
       if (!event) return null;
 
-      // Check for deletion events (NIP-09)
-      const isDeleted = await checkForDeletionEvents(
-        ndk,
-        event,
-        pubkey,
-        kind,
-        dTag
+      // Check for deletion events (NIP-09). Bounded too — an unbounded relay
+      // round-trip here could stall the whole response (the ICS feed).
+      const isDeleted = await withTimeout(
+        checkForDeletionEvents(ndk, event, pubkey, kind, dTag),
+        opts.timeoutMs
       );
 
       if (isDeleted) {

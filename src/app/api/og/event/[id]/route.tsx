@@ -2,22 +2,24 @@ import { ImageResponse } from "next/og";
 import type { NextRequest } from "next/server";
 import { fetchEventById } from "@/utils/nostr/nostrUtils";
 import { getEventMetadata } from "@/utils/nostr/eventUtils";
-import { getNdk } from "@/lib/ndkClient";
+import { createNdk, disposeNdk } from "@/lib/ndkClient";
 import { getDisplayHost } from "@/lib/baseUrl";
 
-export const runtime = "edge";
-
+// Runs on the Node.js runtime (the default). Cloudflare's Next.js adapter
+// supports the Node runtime most completely, so there is no `runtime = "edge"`
+// declaration here.
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const ndk = createNdk();
+
   try {
     const { id: eventId } = await params;
 
-    const ndk = getNdk();
     // Bounded fetch; on miss/timeout render a generic branded card (200)
     // rather than a broken 404 image for the crawler.
-    const event = await fetchEventById(ndk, eventId, { timeoutMs: 3000 });
+    const event = await fetchEventById(ndk, eventId, { timeoutMs: 6000 });
     const metadata =
       event && (event.kind === 31922 || event.kind === 31923)
         ? getEventMetadata(event)
@@ -78,7 +80,7 @@ export async function GET(
                 fontWeight: 500,
               }}
             >
-              📅 {startDate}
+              {`📅 ${startDate}`}
             </div>
           )}
 
@@ -129,5 +131,7 @@ export async function GET(
   } catch (error) {
     console.error("Error generating event OG image:", error);
     return new Response("Error generating image", { status: 500 });
+  } finally {
+    disposeNdk(ndk);
   }
 }

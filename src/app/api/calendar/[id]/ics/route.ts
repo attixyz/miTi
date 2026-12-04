@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { getNdk } from "@/lib/ndkClient";
+import { createNdk, disposeNdk } from "@/lib/ndkClient";
 import { fetchCalendarEvents, fetchEventById } from "@/utils/nostr/nostrUtils";
 import { getEventMetadata } from "@/utils/nostr/eventUtils";
 import { getBaseUrlFromHeaders, ICS_UID_DOMAIN } from "@/lib/baseUrl";
@@ -10,40 +10,45 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id: calendarNaddr } = await context.params;
+  const ndk = createNdk();
 
-  const ndk = getNdk();
+  try {
+    // Fetch calendar event. This endpoint is polled by calendar apps, so bound
+    // the lookup (6s) and honour any relay hints in the naddr (with a fallback to
+    // the default pool) so a slow/missing relay can't blank out the subscription.
+    const calendarEvent = await fetchEventById(ndk, calendarNaddr, {
+      timeoutMs: 6000,
+      useRelayHints: true,
+    });
+    if (!calendarEvent || calendarEvent.kind !== 31924) {
+      return NextResponse.json(
+        { error: "Invalid calendar ID or event not found" },
+        { status: 404 }
+      );
+    }
 
-  // Fetch calendar event. This endpoint is polled by calendar apps, so bound
-  // the lookup (3s) and honour any relay hints in the naddr (with a fallback to
-  // the default pool) so a slow/missing relay can't blank out the subscription.
-  const calendarEvent = await fetchEventById(ndk, calendarNaddr, {
-    timeoutMs: 3000,
-    useRelayHints: true,
-  });
-  if (!calendarEvent || calendarEvent.kind !== 31924) {
-    return NextResponse.json(
-      { error: "Invalid calendar ID or event not found" },
-      { status: 404 }
-    );
+    const calendarMetadata = getEventMetadata(calendarEvent);
+    const { upcoming, past } = await fetchCalendarEvents(ndk, calendarEvent, {
+      timeoutMs: 3000,
+    });
+    const allEvents = [...upcoming, ...past];
+
+    // Generate ICS content. The clickable `URL:` field tracks the host the feed
+    // was fetched from; the `UID` namespace stays a fixed constant (see below).
+    const baseUrl = getBaseUrlFromHeaders(req.headers);
+    const icsContent = generateICSContent(calendarMetadata, allEvents, baseUrl);
+
+    return new NextResponse(icsContent, {
+      headers: {
+        "Content-Type": "text/calendar; charset=utf-8",
+        "Content-Disposition": `attachment; filename="${calendarMetadata.title || "miTi-calendar"}.ics"`,
+        "Cache-Control": "no-cache, must-revalidate",
+        "X-Published-TTL": "PT1H", // Refresh every hour
+      },
+    });
+  } finally {
+    disposeNdk(ndk);
   }
-
-  const calendarMetadata = getEventMetadata(calendarEvent);
-  const { upcoming, past } = await fetchCalendarEvents(ndk, calendarEvent);
-  const allEvents = [...upcoming, ...past];
-
-  // Generate ICS content. The clickable `URL:` field tracks the host the feed
-  // was fetched from; the `UID` namespace stays a fixed constant (see below).
-  const baseUrl = getBaseUrlFromHeaders(req.headers);
-  const icsContent = generateICSContent(calendarMetadata, allEvents, baseUrl);
-
-  return new NextResponse(icsContent, {
-    headers: {
-      "Content-Type": "text/calendar; charset=utf-8",
-      "Content-Disposition": `attachment; filename="${calendarMetadata.title || "miTi-calendar"}.ics"`,
-      "Cache-Control": "no-cache, must-revalidate",
-      "X-Published-TTL": "PT1H", // Refresh every hour
-    },
-  });
 }
 
 function generateICSContent(
