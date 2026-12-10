@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import Link from "next/link";
 import { useNdk } from "nostr-hooks";
 import type { NDKEvent } from "@nostr-dev-kit/ndk";
@@ -17,7 +17,6 @@ import { useSuggestedKnobs } from "@/lib/taste/tunables";
 import { useProgressiveCount } from "@/hooks/useProgressiveCount";
 import {
   useEventsStore,
-  ensureFreshEvents,
   getEventStart,
 } from "../events/eventsStore";
 import { NovaEventCard } from "../events/NovaEventCard";
@@ -35,12 +34,8 @@ const NO_EVENTS: NDKEvent[] = [];
 export function SuggestedPage() {
   const { ndk } = useNdk();
   const { location } = useFilters();
-  const { events: storeEvents, loading } = useEventsStore();
+  const { events: storeEvents, loading } = useEventsStore(ndk);
   const knobs = useSuggestedKnobs();
-
-  useEffect(() => {
-    if (ndk) ensureFreshEvents(ndk);
-  }, [ndk]);
 
   // Shared feed visibility gate (visibility.ts): user-hidden/reported events,
   // plus the algorithmic spam signals (low_like_score, short_text), drop out —

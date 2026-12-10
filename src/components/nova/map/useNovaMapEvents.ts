@@ -1,12 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useCallback } from "react";
+import { useMemo, useCallback } from "react";
 import { useNdk } from "nostr-hooks";
 import { type NDKEvent } from "@nostr-dev-kit/ndk";
 import dayjs from "dayjs";
 import {
   useEventsStore,
-  ensureFreshEvents,
   refreshEvents,
   getEventStart,
 } from "@/components/nova/events/eventsStore";
@@ -37,11 +36,7 @@ export function useNovaMapEvents() {
   // `selectedDay` lives in FiltersContext so it persists when switching between
   // /map and /list (see FiltersContext).
   const { selectedDay, setSelectedDay } = useFilters();
-  const { events: allEvents, loading, fetching } = useEventsStore();
-
-  useEffect(() => {
-    if (ndk) ensureFreshEvents(ndk);
-  }, [ndk]);
+  const { events: allEvents, loading, fetching } = useEventsStore(ndk);
 
   const refresh = useCallback(() => {
     if (ndk) refreshEvents(ndk);
