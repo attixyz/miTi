@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { nip19 } from "nostr-tools";
 import { useNdk } from "nostr-hooks";
@@ -13,7 +13,7 @@ import { formatDayjsDateTime } from "@/utils/formatting/date";
 import { eventCoordinate } from "@/lib/taste/feedback";
 import { useEventScores, scoreOf, HIDDEN_SCORE_THRESHOLD } from "@/lib/taste/scores";
 import { mainTextWordCount, SHORT_TEXT_MIN_WORDS } from "@/lib/taste/spam";
-import { useEventsStore, ensureFreshEvents, getEventStart } from "../events/eventsStore";
+import { useEventsStore, getEventStart } from "../events/eventsStore";
 
 type SpamReason = "low_like_score" | "short_text";
 
@@ -63,12 +63,8 @@ function eventHref(coordinate: string): string | null {
  */
 export function SpamPage() {
   const { ndk } = useNdk();
-  const { events: storeEvents } = useEventsStore();
+  const { events: storeEvents } = useEventsStore(ndk);
   const [timeFilter, setTimeFilter] = useState<TimeFilter>("future");
-
-  useEffect(() => {
-    if (ndk) ensureFreshEvents(ndk);
-  }, [ndk]);
 
   const scores = useEventScores(storeEvents);
 

@@ -14,7 +14,7 @@ import {
   NDKSubscriptionCacheUsage,
 } from "@nostr-dev-kit/ndk";
 import { eventCoordinate } from "@/lib/taste/feedback";
-import { ensureFreshEvents, useEventsStore } from "../events/eventsStore";
+import { useEventsStore } from "../events/eventsStore";
 
 /** Parse `kind:pubkey:d` (the d tag itself may contain colons). */
 function coordinateToFilter(coordinate: string): NDKFilter | null {
@@ -32,12 +32,8 @@ export function useEventsByCoordinate(
   coordinates: string[]
 ): ReadonlyMap<string, NDKEvent> {
   const { ndk } = useNdk();
-  const { events: storeEvents } = useEventsStore();
+  const { events: storeEvents } = useEventsStore(ndk);
   const [fetched, setFetched] = useState<ReadonlyMap<string, NDKEvent>>(new Map());
-
-  useEffect(() => {
-    if (ndk) ensureFreshEvents(ndk);
-  }, [ndk]);
 
   const fromStore = useMemo(() => {
     const wanted = new Set(coordinates);

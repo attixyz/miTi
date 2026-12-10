@@ -7,20 +7,21 @@
 // One NDK subscription feeds both /list and /map (they always ran the identical
 // query). The dedup map and sorted snapshot survive navigation, so a remounting
 // page renders synchronously from memory — no skeleton, no relay round-trip.
-// Relays are only re-queried when the data is older than STALE_MS or when the
-// user explicitly refreshes; a re-fetch skips the Dexie cache (ONLY_RELAY)
-// because everything the cache had is already in memory.
+// The snapshot is scoped to the saved relay list. Within that list, the store
+// re-queries relays when the data is stale or the user explicitly refreshes.
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import {
   type NDKEvent,
-  type NDKSubscription,
+  NDKSubscription,
   NDKSubscriptionCacheUsage,
+  normalizeRelayUrl,
 } from "@nostr-dev-kit/ndk";
 import type NDK from "@nostr-dev-kit/ndk";
 import dayjs from "dayjs";
 import { getEventMetadata } from "@/utils/nostr/eventUtils";
 import { queueEventForIndexing } from "@/lib/taste/indexer";
+import { getEffectiveRelays, SETTINGS_CHANGED_EVENT } from "@/lib/prefs/settingsStore";
 
 export function getEventStart(event: NDKEvent): dayjs.Dayjs | null {
   const metadata = getEventMetadata(event);
@@ -70,6 +71,8 @@ const INITIAL_SNAPSHOT: EventsSnapshot = {
 let snapshot = INITIAL_SNAPSHOT;
 
 let activeSub: NDKSubscription | null = null;
+let relayKey: string | null = null;
+let fetchId = 0;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let silentTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -119,29 +122,29 @@ function clearSilentTimer() {
   }
 }
 
-function startFetch(ndk: NDK) {
+function startFetch(ndk: NDK, relayUrls: string[]) {
+  const id = ++fetchId;
   activeSub?.stop();
   activeSub = null;
   clearSilentTimer();
 
-  // The first fill drains the Dexie cache too; afterwards memory already holds
-  // everything the cache had, so a re-fetch only needs the relays.
-  const cacheUsage =
-    byKey.size > 0
-      ? NDKSubscriptionCacheUsage.ONLY_RELAY
-      : NDKSubscriptionCacheUsage.CACHE_FIRST;
-
+  const allowedRelays = new Set(relayUrls);
   const now = Math.floor(Date.now() / 1000);
+  const filter = { kinds: [31922, 31923], since: now - 30 * 24 * 3600, limit: 1000 };
+  const acceptEvent = (event: NDKEvent, relayUrl?: string) => {
+    if (id !== fetchId || !relayUrl || !allowedRelays.has(normalizeRelayUrl(relayUrl))) return;
+    handleIncoming(event);
+  };
+
   let sub: NDKSubscription;
   try {
-    sub = ndk.subscribe(
-      {
-        kinds: [31922 as any, 31923 as any],
-        since: now - 30 * 24 * 3600,
-        limit: 1000,
-      },
-      { closeOnEose: true, cacheUsage }
-    );
+    sub = ndk.subscribe(filter, {
+      closeOnEose: true,
+      cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
+      relayUrls,
+      exclusiveRelay: true,
+      skipOptimisticPublishEvent: true,
+    });
   } catch (e) {
     console.error("Failed to subscribe to events", e);
     setSnapshot({ loading: false, fetching: false });
@@ -151,7 +154,19 @@ function startFetch(ndk: NDK) {
   activeSub = sub;
   setSnapshot({ fetching: true });
 
-  sub.on("event", handleIncoming);
+  sub.on("event", (event, relay) => acceptEvent(event, relay?.url));
+
+  // Read Dexie separately so a rejected cached copy cannot suppress the same
+  // event when a selected relay sends it. Dexie attaches its recorded relay
+  // to each cached event, including events it delivers through the listener.
+  if (byKey.size === 0 && ndk.cacheAdapter) {
+    const cacheSub = new NDKSubscription(ndk, filter);
+    cacheSub.on("event", (event, relay) => acceptEvent(event, relay?.url));
+    void Promise.resolve()
+      .then(() => ndk.cacheAdapter?.query(cacheSub))
+      .then((events) => events?.forEach((event) => acceptEvent(event, event.relay?.url)))
+      .catch((error) => console.warn("Failed to load cached events", error));
+  }
 
   sub.on("eose", () => {
     if (activeSub !== sub) return; // superseded by a newer fetch
@@ -170,26 +185,27 @@ function startFetch(ndk: NDK) {
   }, SILENT_TIMEOUT_MS);
 }
 
-/**
- * Called by the consuming hooks on mount: fetch only when nothing is in flight
- * and the data is missing or stale. A fresh store renders from memory with
- * zero relay traffic.
- */
-export function ensureFreshEvents(ndk: NDK) {
+/** Refresh when the relay list changes or the current snapshot expires. */
+function ensureFreshEvents(ndk: NDK, force = false) {
+  const relayUrls = [...new Set(getEffectiveRelays().map(normalizeRelayUrl))].sort();
+  const nextRelayKey = JSON.stringify(relayUrls);
+  if (relayKey !== nextRelayKey) {
+    relayKey = nextRelayKey;
+    byKey.clear();
+    if (flushTimer != null) clearTimeout(flushTimer);
+    flushTimer = null;
+    setSnapshot(INITIAL_SNAPSHOT);
+  }
   if (snapshot.fetching) return;
-  if (
-    snapshot.lastFetchedAt != null &&
-    Date.now() - snapshot.lastFetchedAt < STALE_MS
-  ) {
+  if (!force && snapshot.lastFetchedAt != null && Date.now() - snapshot.lastFetchedAt < STALE_MS) {
     return;
   }
-  startFetch(ndk);
+  startFetch(ndk, relayUrls);
 }
 
 /** Forced re-query (the refresh buttons), regardless of staleness. */
 export function refreshEvents(ndk: NDK) {
-  if (snapshot.fetching) return;
-  startFetch(ndk);
+  ensureFreshEvents(ndk, true);
 }
 
 function subscribeStore(listener: () => void) {
@@ -202,6 +218,14 @@ const getSnapshot = () => snapshot;
 // renders the same skeleton the client hydrates with.
 const getServerSnapshot = () => INITIAL_SNAPSHOT;
 
-export function useEventsStore(): EventsSnapshot {
+export function useEventsStore(ndk?: NDK | null): EventsSnapshot {
+  useEffect(() => {
+    if (!ndk) return;
+    const update = () => ensureFreshEvents(ndk);
+    update();
+    window.addEventListener(SETTINGS_CHANGED_EVENT, update);
+    return () => window.removeEventListener(SETTINGS_CHANGED_EVENT, update);
+  }, [ndk]);
+
   return useSyncExternalStore(subscribeStore, getSnapshot, getServerSnapshot);
 }

@@ -13,7 +13,6 @@ import { useVisibleEvents } from "@/lib/taste/visibility";
 import dayjs from "dayjs";
 import {
   useEventsStore,
-  ensureFreshEvents,
   refreshEvents,
   getEventStart,
 } from "./eventsStore";
@@ -50,7 +49,7 @@ export function useNovaEvents({ fixedTag }: NovaEventsOptions = {}) {
   // Fetching, dedup and sorting live in the app-wide events store (one shared
   // NDK subscription, 1h staleness, manual refresh); this hook only filters
   // the shared snapshot by day, tags and location.
-  const { events: storeEvents, loading, fetching } = useEventsStore();
+  const { events: storeEvents, loading, fetching } = useEventsStore(ndk);
   const [activeTags, setActiveTags] = useState<string[]>([]);
   const [sortBy, setSortBy] = useState<ListSort>("taste");
 
@@ -67,10 +66,6 @@ export function useNovaEvents({ fixedTag }: NovaEventsOptions = {}) {
   // plus the algorithmic spam signals (low_like_score, short_text) drop out here.
   // The returned score map is reused below for the taste sort.
   const { visible: allEvents, scores } = useVisibleEvents(storeEvents);
-
-  useEffect(() => {
-    if (ndk) ensureFreshEvents(ndk);
-  }, [ndk]);
 
   const refresh = useCallback(() => {
     if (ndk) refreshEvents(ndk);
